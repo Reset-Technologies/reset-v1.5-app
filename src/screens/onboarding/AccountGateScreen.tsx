@@ -126,18 +126,25 @@ export function AccountGateScreen({ navigation }: Props) {
           tastePreferences: state.user.tastePreferences,
           dietaryRestrictions: state.user.dietaryRestrictions,
         });
-      // 🔴 NO `if (primaryBucket)` GUARD. It used to wrap this call, and it
-      // silently discarded `startingRead` for the one population that flag
-      // exists to describe: a member typed WITHOUT a scan gets
-      // `primaryBucket: null` and `startingRead: true`, so the guard threw away
-      // their only signal. Measured 2026-11-19 over 30 days of
-      // `onboarding_paywall_view`: 44 of 475 events carried a type and
-      // **ZERO** carried `starting_read: true` — not "mostly Explorer",
-      // nothing at all. Grafted cannot build the abandoned-paywall split on an
-      // event that says nothing about 91% of the people who see it.
-      // 🔑 `primaryBucket` is not a proxy for "we know this member's typing
-      // state" — the same mistake as using it for "has finished onboarding".
-      setTypingResult({ metabolicType: primaryBucket, startingRead, glp1Flag });
+      // ⚠️ GUARDED ON `primaryBucket` AGAIN — and NOT for the reason the
+      // original guard existed. Read this before "simplifying" it away.
+      //
+      // This response comes from the FIXED-V1 scorer, which is no longer the
+      // engine that types people. The live one is the adaptive TREE
+      // (`typing-tree.service.ts`), whose question set (U1,U2,U3,M4,S5,M6) does
+      // not satisfy `V1_SCORED_QUESTION_IDS` (U1,U2,U3,M1,M6,M11), so
+      // `profile.service.ts:297` EARLY-RETURNS and this PATCH answers
+      // `primaryBucket: null` for a member the server has ALREADY typed.
+      //
+      // 🔴 Dispatching that null OVERWROTE the real type fetched by the
+      // claim → `getProfile()` chain in `setAuth`, and left `TypeRevealScreen`
+      // rendering "Explorer" to a member the server had typed Burner.
+      // ⇒ Treat this response as a FALLBACK, never the source of truth: write
+      // it only when V1 genuinely typed someone, and otherwise stay silent so
+      // the authoritative value survives.
+      if (primaryBucket) {
+        setTypingResult({ metabolicType: primaryBucket, startingRead, glp1Flag });
+      }
     } catch {}
 
     if (state.biometrics?.raw) {

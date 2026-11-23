@@ -743,16 +743,33 @@ export function AppProvider({ children }: AppProviderProps) {
     // No-ops when nothing is pending, never throws, never blocks: a failed
     // claim must not break signing in. The member just keeps the Type the fixed
     // engine gave them.
-    void claimPendingTypingTreeSession();
+    // 🔴 CHAINED, NOT FIRED IN PARALLEL — this `.then` IS the fix.
+    // `getProfile()` used to run on the next line while the claim was still in
+    // flight, so it read the profile BEFORE the tree session was attached and
+    // got `primaryBucket: null` back for a member the tree HAD typed. That
+    // null was then dispatched as their type; the claim landed a moment later
+    // and nothing re-read it. The whole first session therefore believed the
+    // member was untyped, and `TypeRevealScreen` rendered "Explorer" to
+    // someone the server had typed Burner — on the screen the paywall had
+    // just sold them.
+    // 🔑 `claimPendingTypingTreeSession` never rejects (it swallows its own
+    // errors), so a failed claim cannot short-circuit the profile fetch below.
+    //
     // Pull metabolicType + subscriptionTier from backend so type-derived UI
     // and Ester's account-status gating both match the user we just signed in
     // as (rather than the previous user's local state).
-    getProfile()
+    void claimPendingTypingTreeSession()
+      .then(() => getProfile())
       .then((profile) => {
         // 🔑 `SET_TYPING_RESULT`, not `SET_METABOLIC_TYPE`, and no
-        // `if (primaryBucket)` gate: a member typed without a scan has
-        // `primaryBucket: null` and `startingRead: true`, and the old gate left
-        // them indistinguishable from someone we know nothing about.
+        // `if (primaryBucket)` gate HERE — this is the AUTHORITATIVE read, so
+        // it is allowed to say "no type". (The V1 PATCH response in the signup
+        // screens is NOT, and is guarded there; see the note at its call site.)
+        // ⚠️ CORRECTED 2026-11-24: an earlier version of this comment said a
+        // member typed without a scan has `startingRead: true`. That state is
+        // UNREACHABLE — neither the tree nor Fixed V1 ever sets it, so the
+        // column sits at its default `false` and `false` means BOTH "typed"
+        // and "never typed". Only `primaryBucket` separates them.
         // ⚠️ Only dispatch when the server actually told us something. If both
         // are absent, leave state alone rather than writing `false` — see the
         // note on `Layer1.startingRead`.
