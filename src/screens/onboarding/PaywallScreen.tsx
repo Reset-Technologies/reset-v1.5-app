@@ -179,12 +179,16 @@ function formatLikePrice(amount: number, refPriceString: string): string {
  * 🔑 `cycles * periodNumberOfUnits` is deliberate: it reads correctly for BOTH
  * App Store intro shapes. "Pay as you go" at $1/month for 3 months arrives as
  * cycles 3 x 1 MONTH; "pay up front" for one 3-month term arrives as cycles 1 x
- * 3 MONTH. Using `cycles` alone would render the second one as "First 1 month".
+ * 3 MONTH. Using `cycles` alone would render the second one as "First 1 month",
+ * understating a 3-month offer as a 1-month one.
+ *
+ * A genuinely one-period offer reads "First month", not "First 1 month" — the
+ * Android $0.99 x 1 offer that went live 2026-11-29 takes this path.
  */
 function introLeadIn(intro: Extract<IntroOfferState, { kind: "eligible" }>): string {
   const total = intro.cycles * intro.periodNumberOfUnits;
   const unit = intro.periodUnit.toLowerCase();
-  return `First ${total} ${total === 1 ? unit : `${unit}s`}`;
+  return total === 1 ? `First ${unit}` : `First ${total} ${unit}s`;
 }
 
 // Display fields derived from a live monthly + annual package pair.
