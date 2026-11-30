@@ -48,11 +48,35 @@ export function WelcomeBackScreen({ navigation }: Props) {
     logEvent("legacy_welcome_back");
   }, []);
 
+  // Two doors lead to this screen and they need different destinations.
+  //
+  // From PreScan ("I already have an account", at the START) the member has
+  // done nothing yet, so run ordinary onboarding — Bryan's decision, above.
+  //
+  // From the ACCOUNT GATE (at the END) they have just walked calibration,
+  // scan and the survey anonymously and only then discovered they already had
+  // an account. `LoginScreen` cannot tell the two apart: it guards on
+  // `hasCompletedOnboarding`, which does not flip until the end of the Type
+  // reveal. Sending those members to Calibration makes them redo all of it —
+  // a traced session took 13 minutes to reach home and answered the same six
+  // question IDs twice.
+  //
+  // 🔑 The discriminator is the type, the same signal `RootNavigator` trusts
+  // for `reachedTypeReady`: the typing-tree claim fires in `setAuth`, so a
+  // member who completed the survey arrives here already typed, and one who
+  // signed in at PreScan does not. If the claim failed there is no type and
+  // they take the Calibration path exactly as before — no new failure mode.
+  //
+  // 🔴 The destination is AccountGate, NOT AiConsent, even though AiConsent is
+  // where they end up. AccountGate's authenticated effect is what SUBMITS THE
+  // SCAN and syncs goal / taste / dietary answers, and then resets to
+  // AiConsent itself. Skipping to AiConsent would leave them typed but with no
+  // scan and no preferences — today it is the second lap that lands those.
+  const alreadyTyped = !!state.user.metabolicType;
+
   const handleContinue = () => {
     logEvent("legacy_welcome_back_continueCTA");
-    // Straight to the same place PreScan's primary CTA goes: calibration feeds
-    // the scan. Everything downstream is the ordinary onboarding flow.
-    navigation.navigate("Calibration");
+    navigation.navigate(alreadyTyped ? "AccountGate" : "Calibration");
   };
 
   return (
