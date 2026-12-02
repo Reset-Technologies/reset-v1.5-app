@@ -214,6 +214,31 @@ export function SettingsScreen() {
       {
         text: "Sign Out",
         onPress: async () => {
+          /**
+           * 🔑 Logged BEFORE logout(), and the order is load-bearing: logout()
+           * calls BrazeService.wipeData(), which resets the Amplitude user id
+           * and clears the Braze identity. Logging after it would attribute the
+           * sign-out to a brand-new anonymous identity instead of the member who
+           * actually signed out — which is exactly what makes it uncountable.
+           * Same reason, same ordering as onboarding_paywall_signOutCTA.
+           *
+           * 🔴 WHY THIS EXISTS AT ALL. Until 2026-12-02 this path logged nothing,
+           * and it is the path a REAL member uses — someone switching accounts
+           * who means to keep using the app. The only instrumented logout was
+           * the paywall one, which fires during onboarding and is an ABANDONMENT
+           * door: measured over 180 days, all 50 of those users quit in the same
+           * minute they signed out, so not one of them could show whether the
+           * Braze SDK came back. We had the bug (wipeData() disabled the SDK
+           * permanently, fixed in 4a90d73) and no way to size it, because the
+           * only door we could count was the one nobody returns through.
+           * 🔑 Pair with the Braze profile check: a member live in Amplitude and
+           * stale in Braze SDK events is an affected member. Exclude backend-sent
+           * events (braze.constants.ts BrazeEvents + the window_* family) — those
+           * arrive via REST and are present even when the SDK is dead. And note
+           * reengagement_* is SYSTEM-sent: a re-engagement send is evidence of
+           * DORMANCY, never of liveness.
+           */
+          BrazeService.logEvent("profile_settings_signOutCTA");
           await logout();
           clearAuth();
         },
