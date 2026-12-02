@@ -140,4 +140,22 @@ export function wipeData(): void {
   AdAttribution.reset();
   if (!Braze) return;
   Braze.wipeData();
+  /**
+   * 🔴 `wipeData()` does not just clear data — it DISABLES the SDK. The SDK's
+   * own typings say so: "After this operation, Braze functionality will not
+   * work until `enableSDK` is called." Nothing used to call it, so a single
+   * logout killed Braze for the entire life of the install: no events, no
+   * in-app messages (the push primer among them), no `changeUser`, and push
+   * tokens stopped refreshing. Silently, and for that member only.
+   *
+   * 🔑 The disable PERSISTS ACROSS APP LAUNCHES — measured 2026-12-01, three
+   * cold launches after a logout and Braze received none of their events. So
+   * this is not iOS's per-app-run `wipeDataAndDisableForAppRun` behaviour and
+   * a relaunch is not a workaround.
+   *
+   * 🔑 Re-enabling HERE rather than in `changeUser()` is deliberate: it keeps
+   * the anonymous onboarding funnel reporting after a logout, instead of only
+   * coming back to life at the next sign-in.
+   */
+  Braze.enableSDK();
 }
