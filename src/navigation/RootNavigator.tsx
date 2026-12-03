@@ -40,6 +40,7 @@ const linking: LinkingOptions<RootStackParamList> = {
           Tabs: {
             screens: {
               Home: "home",
+              Meals: "meals",
             },
           },
           WeeklyReview: "weekly-review",
@@ -49,8 +50,21 @@ const linking: LinkingOptions<RootStackParamList> = {
   },
 };
 
-const DEEP_LINK_ROUTES: Record<string, string> = {
-  "weekly-review": "WeeklyReview",
+/**
+ * A deep-link destination. `screen` is set only for a target that lives inside
+ * the tab navigator rather than directly on the Main stack.
+ *
+ * 🔴 A bare `navigate("Meals")` from the root ref is NOT reliable for a tab:
+ * the tabs sit two navigators down (Main → Tabs → Meals), and `home` in the
+ * linking config has only ever appeared to work because Home is where a launch
+ * lands by default — it was never actually routed to. Tabs therefore get the
+ * explicit nested form.
+ */
+type DeepLinkTarget = { route: string; screen?: string };
+
+const DEEP_LINK_ROUTES: Record<string, DeepLinkTarget> = {
+  "weekly-review": { route: "WeeklyReview" },
+  meals: { route: "Tabs", screen: "Meals" },
 };
 
 /**
@@ -61,9 +75,13 @@ const DEEP_LINK_ROUTES: Record<string, string> = {
  * launch.
  */
 function navigateToPath(path: string): void {
-  const route = DEEP_LINK_ROUTES[path];
-  if (route && rootNavigationRef.current) {
-    (rootNavigationRef.current as any).navigate(route);
+  const target = DEEP_LINK_ROUTES[path];
+  if (!target || !rootNavigationRef.current) return;
+  const nav = rootNavigationRef.current as any;
+  if (target.screen) {
+    nav.navigate(target.route, { screen: target.screen });
+  } else {
+    nav.navigate(target.route);
   }
 }
 
