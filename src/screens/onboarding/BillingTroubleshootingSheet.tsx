@@ -254,7 +254,7 @@ const styles = StyleSheet.create({
   // row is clipped straight out of the sheet. Which is worse than where it
   // started: before, it was merely below the fold and could be scrolled to.
   scroll: { flexGrow: 0, flexShrink: 1 },
-  content: { paddingTop: 16, paddingBottom: 8, gap: 24 },
+  content: { paddingTop: 16, paddingBottom: 24, gap: 24 },
   titleBlock: { gap: 8 },
   title: {
     fontFamily: fonts.catalogue,
@@ -308,7 +308,19 @@ const styles = StyleSheet.create({
     letterSpacing: -0.14,
     color: K.err,
   },
-  actions: { gap: 12, paddingTop: 16 },
+  // 🔑 The hairline and the background are NOT decoration. Pinned outside the
+  // ScrollView, this row sits directly on top of whatever step happens to be
+  // mid-scroll — on a 780dp S24 that is step 3, sliced mid-sentence. Without a
+  // rule the sheet reads as a rendering bug ("the text is cut off") rather than
+  // as a scrollable body under a fixed footer. `bone` matches the sheet so the
+  // steps disappear UNDER the row instead of showing through it.
+  actions: {
+    gap: 12,
+    paddingTop: 16,
+    backgroundColor: K.bone,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: K.border,
+  },
   primaryBtn: {
     minHeight: 52,
     borderRadius: 4,
