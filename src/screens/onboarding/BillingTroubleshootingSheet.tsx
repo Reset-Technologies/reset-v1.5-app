@@ -159,44 +159,59 @@ export function BillingTroubleshootingSheet({
               <Text style={styles.stillFailing}>{copy.stillFailing}</Text>
             ) : null}
 
-            <View style={styles.actions}>
-              <TouchableOpacity
-                style={styles.primaryBtn}
-                onPress={retry}
-                disabled={retrying}
-                activeOpacity={0.85}
-              >
-                {retrying ? (
-                  <ActivityIndicator color={K.textLight} />
-                ) : (
-                  <Text style={styles.primaryBtnText}>Try again</Text>
-                )}
-              </TouchableOpacity>
-              {/* A plain mailto, not `buildSupportMailto`. That helper prefills
-                  the account id, and this screen is reached BEFORE the member
-                  has an account on the onboarding path — there would be nothing
-                  to put in it. */}
-              <TouchableOpacity
-                onPress={() => {
-                  logEvent("onboarding_paywall_troubleshooting_support", {
-                    failure,
-                    is_gate: isGate,
-                  });
-                  void Linking.openURL(
-                    `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(
-                      "Reset — can't load subscription options",
-                    )}`,
-                  );
-                }}
-                style={styles.ghostBtn}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.ghostBtnText}>
-                  Email {SUPPORT_EMAIL}
-                </Text>
-              </TouchableOpacity>
-            </View>
           </ScrollView>
+
+          {/* 🔴 PINNED OUTSIDE THE SCROLLVIEW, 2026-12-04. Bryan: *"make sure
+              users can contact support on both platforms if retrying doesn't
+              work."* It was already on both platforms — but it was in here with
+              the steps, and the sheet caps at 88% of the screen, so on a 780dp
+              S24 four expanded steps pushed BOTH buttons under the fold. The
+              member had to know to scroll a sheet to find the retry and the
+              support link. Same overflow that put Restore Purchase off the
+              paywall. Out here they are always on screen and the steps scroll
+              behind them.
+
+              ⚠️ `stillFailing` stays inside the scroll, so after a failed retry
+              the sentence explaining it may be out of view while this Email
+              button is not. That is the right way round — the action survives
+              even when the prose scrolls away. */}
+          <View style={styles.actions}>
+            <TouchableOpacity
+              style={styles.primaryBtn}
+              onPress={retry}
+              disabled={retrying}
+              activeOpacity={0.85}
+            >
+              {retrying ? (
+                <ActivityIndicator color={K.textLight} />
+              ) : (
+                <Text style={styles.primaryBtnText}>Try again</Text>
+              )}
+            </TouchableOpacity>
+            {/* A plain mailto, not `buildSupportMailto`. That helper prefills
+                the account id, and this screen is reached BEFORE the member
+                has an account on the onboarding path — there would be nothing
+                to put in it. */}
+            <TouchableOpacity
+              onPress={() => {
+                logEvent("onboarding_paywall_troubleshooting_support", {
+                  failure,
+                  is_gate: isGate,
+                });
+                void Linking.openURL(
+                  `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(
+                    "Reset — can't load subscription options",
+                  )}`,
+                );
+              }}
+              style={styles.ghostBtn}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.ghostBtnText}>
+                Email {SUPPORT_EMAIL}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
     </Modal>
@@ -231,7 +246,14 @@ const styles = StyleSheet.create({
     backgroundColor: K.brown,
     opacity: 0.2,
   },
-  scroll: { flexGrow: 0 },
+  // 🔴 `flexShrink: 1` IS REQUIRED, not tidying. React Native defaults
+  // flexShrink to 0 (the web defaults it to 1). The sheet is capped at
+  // maxHeight 88%, and since 2026-12-04 the action row is a SIBLING of this
+  // ScrollView rather than content inside it — so with flexShrink 0 a tall
+  // steps list refuses to give up any height and the pinned Try again / Email
+  // row is clipped straight out of the sheet. Which is worse than where it
+  // started: before, it was merely below the fold and could be scrolled to.
+  scroll: { flexGrow: 0, flexShrink: 1 },
   content: { paddingTop: 16, paddingBottom: 8, gap: 24 },
   titleBlock: { gap: 8 },
   title: {
@@ -286,7 +308,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.14,
     color: K.err,
   },
-  actions: { gap: 12 },
+  actions: { gap: 12, paddingTop: 16 },
   primaryBtn: {
     minHeight: 52,
     borderRadius: 4,

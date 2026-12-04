@@ -164,7 +164,20 @@ const FAILURE_COPY: Record<OfferingsFailure, FailureCopy> = {
       "We couldn't load your subscription options. Let's see if we can resolve the issue.",
     cardCta: "View troubleshooting steps",
     sheetTitle: `${BILLING} is unavailable`,
-    sheetExplanation: `Your device can't reach ${BILLING} right now. That's usually something in your ${STORE} account rather than anything to do with your Reset account — and these four things fix most of it.`,
+    // 🔴 BRYAN'S EXACT SENTENCE, approved 2026-12-04 in the Android billing
+    // thread: *"Let's simplify the troubleshooting intro on both platforms to:
+    // 'We couldn't connect to the App Store to load your subscription options.
+    // Try the steps below to resolve the issue.' Use the Google Play
+    // equivalent on Android."* `${STORE}` is what makes it the Play equivalent
+    // — it renders his string verbatim on iOS. Do not reword it here.
+    //
+    // ⚠️ What this REPLACED, in case it is ever missed: *"…That's usually
+    // something in your ${STORE} account rather than anything to do with your
+    // Reset account…"* — a sentence that stopped the member suspecting their
+    // Reset subscription was broken. Bryan asked for the shorter version
+    // knowing the screen; if members start writing in convinced their Reset
+    // account is at fault, that dropped clause is the first thing to put back.
+    sheetExplanation: `We couldn't connect to the ${STORE} to load your subscription options. Try the steps below to resolve the issue.`,
     steps: [SIGN_IN_STEP, RESTRICTIONS_STEP, UPDATE_STEP, RESTART_STEP],
     stillFailing: `${BILLING} still isn't answering. If you've worked through the steps above, email ${SUPPORT_EMAIL} and we'll pick it up from there.`,
   },

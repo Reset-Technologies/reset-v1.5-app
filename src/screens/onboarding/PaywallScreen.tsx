@@ -714,18 +714,34 @@ export function PaywallScreen({ navigation }: Props) {
   /**
    * Whether Subscribe does anything if tapped.
    *
-   * 🔴 `__DEV__` IS NOT A CONVENIENCE HERE, IT IS LOAD-BEARING. In a dev build
-   * Subscribe is the shortcut that grants pro outright (see `handleSubscribe`),
-   * and `getOfferings()` fails on EVERY simulator and local build — no
-   * StoreKit, and RevenueCat unwired on Android. Gating the button on
-   * `offeringsState === "ready"` for everyone would therefore disable the only
-   * route to every post-paywall screen on every dev build, on both platforms.
-   * Dev builds keep the old rule (blocked only while the fetch is in flight);
-   * members get the new one.
+   * 🔑 Blocked ONLY while the fetch is in flight. For one day (2026-12-03) this
+   * also disabled the button when offerings were `unavailable`, on the grounds
+   * that the failed card's `View troubleshooting steps` had taken over the job.
+   * Bryan reversed that on 2026-12-04: *"let's also make sure Unlock my Type
+   * opens troubleshooting when billing is unavailable"* — a member who goes
+   * straight for the big CTA should not find a dead button just because a
+   * smaller affordance above it would have worked.
+   *
+   * 🔑 No new branch was needed. In a production build with no offering,
+   * `handleSubscribe` finds `pkg == null` and already ends at
+   * `setTroubleshooting(true)` — that path was simply unreachable while this
+   * flag disabled the button. The `!pkg` branch's own comment calling itself
+   * "the UNCOMMON way in" is now wrong; see the correction there.
+   *
+   * 🔴 THIS NO LONGER NEEDS A `__DEV__` ARM, and that is worth understanding
+   * rather than re-adding. The old split existed because `getOfferings()` fails
+   * on EVERY simulator and local build (no StoreKit; RevenueCat unwired on
+   * Android), so `offeringsState === "ready"` would have disabled the only
+   * route to every post-paywall screen in dev. Both arms now agree, so the
+   * asymmetry is gone.
+   *
+   * 🔴🔴 BUT THE DEV SHORTCUT STILL SWALLOWS THIS PATH: `handleSubscribe`
+   * returns inside its own `if (__DEV__)` block before it ever looks at `pkg`.
+   * So a debug build CANNOT exercise "CTA opens troubleshooting" — it grants
+   * pro and leaves. Verify this one on a Release build, the way the Meals deep
+   * link had to be.
    */
-  const canSubscribe = __DEV__
-    ? offeringsState !== "loading"
-    : offeringsState === "ready";
+  const canSubscribe = offeringsState !== "loading";
 
   const plans = buildPlanDisplay(
     monthlyPkg,
@@ -1000,11 +1016,21 @@ export function PaywallScreen({ navigation }: Props) {
       // ✅ Copy is now Bryan's, approved 2026-12-03. One sheet, cause-specific
       // steps, a manual retry.
       //
-      // 🔑 This branch is now the UNCOMMON way in. While offerings are
-      // unavailable Subscribe is disabled and the failed card is what the
-      // member taps. What still reaches here is a `ready` offering that is
-      // missing the SELECTED package — only one plan published, say — which
-      // the member cannot buy and cannot see a reason for either.
+      // 🔑 This is now a COMMON way in, and it reaches here by two different
+      // routes — do not prune it as an edge case:
+      //   1. `offeringsState === "unavailable"` and the member tapped
+      //      "Unlock my Type". Bryan asked for that on 2026-12-04, and this
+      //      branch is what honours it: no package exists, so we land here and
+      //      open the sheet. (Until 2026-12-04 the button was disabled in this
+      //      state and this route was unreachable.)
+      //   2. A `ready` offering missing the SELECTED package — only one plan
+      //      published, say — which the member cannot buy and cannot see a
+      //      reason for either.
+      // 🔑 Route 1 fires `onboarding_paywall_subscribe` above before arriving
+      // here, so that intent event now also counts taps that could never have
+      // bought anything. No new property was added to tell them apart —
+      // `onboarding_paywall_no_offering` below already carries
+      // `offerings_state`, so the split is recoverable from what we log today.
       setTroubleshooting(true);
       return;
     }
@@ -1293,16 +1319,16 @@ export function PaywallScreen({ navigation }: Props) {
               the race that made the no-offering path routine rather than an
               outage-only edge case.
 
-              🔑 ALSO disabled when offerings are UNAVAILABLE, which reverses
-              what this comment used to say. It stayed tappable because the tap
-              was the member's only retry — "a dead button would leave them
-              with nothing to do". That premise is gone: the failed card above
-              now carries `View troubleshooting steps`, which is a real
-              affordance and owns the retry. Leaving Subscribe live would mean
-              an enabled button whose only outcome is a sheet the member can
-              already reach, one tap further away.
-              ⚠️ `canSubscribe`, not `offeringsState`, because a DEV build has
-              to keep the shortcut — see its definition above. */}
+              🔑 Still LIVE when offerings are UNAVAILABLE, per Bryan on
+              2026-12-04. A tap then opens the troubleshooting sheet instead of
+              buying anything — the member has two ways into the same sheet,
+              the card's `View troubleshooting steps` and this button, which is
+              what he asked for. It is deliberately NOT greyed out: it does
+              something, so it should not look like it cannot.
+
+              ⚠️ The label stays "Unlock my Type" on a tap that opens help
+              rather than a purchase. That is his call, made looking at this
+              screen — do not quietly retitle it. */}
           <TouchableOpacity
             onPress={handleSubscribe}
             activeOpacity={0.85}
