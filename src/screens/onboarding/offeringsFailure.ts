@@ -231,7 +231,27 @@ const FAILURE_COPY: Record<OfferingsFailure, FailureCopy> = {
       "We couldn't load your subscription options. Let's see if we can resolve the issue.",
     cardCta: "View troubleshooting steps",
     sheetTitle: "Something's blocking your subscription options",
-    sheetExplanation: `Something stopped your subscription options from loading. Most often it's the connection or the ${STORE}.`,
+    // 🔴 BRYAN'S EXACT SENTENCE, approved 2026-12-04 in the Android billing
+    // thread, answering whether his `blocked` intro should be used everywhere:
+    // *"Let's keep the wording specific to each scenario and retain your
+    // troubleshooting steps. For the unknown error, let's simplify the intro
+    // to: 'We couldn't load your subscription options. Try the steps below, or
+    // contact us if you need help.'"*
+    //
+    // 🔑 THE THREE INTROS ARE DELIBERATELY DIFFERENT, and that IS the decision
+    // — not drift, and not something to tidy up. `blocked` names the failed
+    // connection, `misconfigured` names the install, and this one names no
+    // cause at all, because we do not know one. Do not unify them.
+    //
+    // ⚠️ What this REPLACED: *"Something stopped your subscription options
+    // from loading. Most often it's the connection or the ${STORE}."* — which
+    // guessed at a cause ("most often") for a failure we cannot classify.
+    //
+    // ✅ "contact us" is honest here and was checked, not assumed: the pinned
+    // footer carries the support email on EVERY variant (it is a sibling of
+    // the ScrollView, not conditional), and SUPPORT_STEP is step 4 below.
+    sheetExplanation:
+      "We couldn't load your subscription options. Try the steps below, or contact us if you need help.",
     steps: [
       {
         title: "Check your internet connection",
