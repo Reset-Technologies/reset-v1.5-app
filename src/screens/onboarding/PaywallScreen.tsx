@@ -46,6 +46,12 @@ import {
 import { OnboardingBackButton } from "../../components";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { markAppOpenFlowShown } from "../../utils/appOpenFlowGate";
+import {
+  classifyOfferingsFailure,
+  failureCopy,
+  type OfferingsFailure,
+} from "./offeringsFailure";
+import { BillingTroubleshootingSheet } from "./BillingTroubleshootingSheet";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "Paywall">;
 
@@ -372,38 +378,42 @@ function PlanCard({
   );
 }
 
-/**
- * What kind of "we cannot sell you this" we are looking at.
- *
- * 🔑 Measured 2026-11-19 over 14 days, and the point of the split is that
- * NEITHER observed class is transient:
- *   • `blocked`      29 events — RevenueCat `PurchaseNotAllowedError`, whose
- *     underlying Play message is "Billing is not available in this device …
- *     ErrorCode: BILLING_UNAVAILABLE". A property of the member's device or
- *     Play account: no Play Store, signed out, restricted/child account.
- *   • `misconfigured` 3 events — RevenueCat `ConfigurationError`, "None of the
- *     products registered in the RevenueCat dashboard could be fetched from
- *     the Play Store". Ours, not theirs. (All 3 were on 3.7.14, which barely
- *     left internal, so they read as a test-install artifact — but if this
- *     ever appears on a production version it is a real outage.)
- *
- * ⚠️ Matched on `error_readable`, which is best-effort and may be absent, with
- * the numeric code as the fallback. The code is **RevenueCat's
- * `PurchasesErrorCode`**, NOT Play's response code — the same integer means
- * different things in the two schemes, which is exactly how we recorded the
- * wrong cause for this bug once already.
- */
-type OfferingsFailure = "blocked" | "misconfigured" | "unknown";
 
-function classifyOfferingsFailure(
-  error: { error_code?: string; error_readable?: string } | undefined,
-): OfferingsFailure {
-  const readable = error?.error_readable;
-  if (readable === "PurchaseNotAllowedError") return "blocked";
-  if (readable === "ConfigurationError") return "misconfigured";
-  if (error?.error_code === "3") return "blocked";
-  if (error?.error_code === "23") return "misconfigured";
-  return "unknown";
+/**
+ * What the member sees INSTEAD of a price when the store could not tell us one.
+ *
+ * 🔴🔴 THIS IS THE POINT OF THE WHOLE CHANGE. `FALLBACK_MONTHLY` is `$19.99`,
+ * and `buildPlanDisplay` falls back to it whenever no package loaded — so a
+ * member who tapped a **$0.99** ad and whose store then failed read **$19.99**
+ * on the card, tapped Subscribe, and only then got a one-line toast. Bryan,
+ * 2026-12-03: *"Remove the $19.99 fallback price when Play billing is
+ * unavailable"*, and *"if billing is still unavailable, keep the explanation
+ * visible and never show the default $19.99."*
+ *
+ * So the failure is stated WHERE THE PRICE WOULD HAVE BEEN, before any tap.
+ * There is no path from here back to a fallback price: `plansRow` is not
+ * rendered at all while offerings are unavailable.
+ *
+ * 🔑 One card across the row, not two — two would read as two plans to choose
+ * between, and there is nothing to choose.
+ */
+function BillingUnavailableCard({
+  failure,
+  onPress,
+}: {
+  failure: OfferingsFailure;
+  onPress: () => void;
+}) {
+  const copy = failureCopy(failure);
+  return (
+    <View style={[styles.planCard, styles.planRadiiYearly, styles.unavailableCard]}>
+      <Text style={styles.unavailableTitle}>{copy.cardTitle}</Text>
+      <Text style={styles.unavailableBody}>{copy.cardBody}</Text>
+      <TouchableOpacity onPress={onPress} activeOpacity={0.7} hitSlop={8}>
+        <Text style={styles.unavailableCta}>{copy.cardCta}</Text>
+      </TouchableOpacity>
+    </View>
+  );
 }
 
 export function PaywallScreen({ navigation }: Props) {
@@ -590,6 +600,9 @@ export function PaywallScreen({ navigation }: Props) {
   // "please try again" — which was a lie for both observed causes.
   const [offeringsFailure, setOfferingsFailure] =
     React.useState<OfferingsFailure>("unknown");
+  // The troubleshooting sheet. Opened only by a tap — on the failed card, or
+  // from the no-package branch of handleSubscribe.
+  const [troubleshooting, setTroubleshooting] = React.useState(false);
 
   /**
    * @returns whether an offering is now loaded.
@@ -697,6 +710,38 @@ export function PaywallScreen({ navigation }: Props) {
   // AFTER release. Do both from one change when it comes, and not before the
   // Deep Read claim rules land (Open Check #7).
   const esterLine: string | null = "Your energy levels are telling me something.";
+
+  /**
+   * Whether Subscribe does anything if tapped.
+   *
+   * 🔑 Blocked ONLY while the fetch is in flight. For one day (2026-12-03) this
+   * also disabled the button when offerings were `unavailable`, on the grounds
+   * that the failed card's `View troubleshooting steps` had taken over the job.
+   * Bryan reversed that on 2026-12-04: *"let's also make sure Unlock my Type
+   * opens troubleshooting when billing is unavailable"* — a member who goes
+   * straight for the big CTA should not find a dead button just because a
+   * smaller affordance above it would have worked.
+   *
+   * 🔑 No new branch was needed. In a production build with no offering,
+   * `handleSubscribe` finds `pkg == null` and already ends at
+   * `setTroubleshooting(true)` — that path was simply unreachable while this
+   * flag disabled the button. The `!pkg` branch's own comment calling itself
+   * "the UNCOMMON way in" is now wrong; see the correction there.
+   *
+   * 🔴 THIS NO LONGER NEEDS A `__DEV__` ARM, and that is worth understanding
+   * rather than re-adding. The old split existed because `getOfferings()` fails
+   * on EVERY simulator and local build (no StoreKit; RevenueCat unwired on
+   * Android), so `offeringsState === "ready"` would have disabled the only
+   * route to every post-paywall screen in dev. Both arms now agree, so the
+   * asymmetry is gone.
+   *
+   * 🔴🔴 BUT THE DEV SHORTCUT STILL SWALLOWS THIS PATH: `handleSubscribe`
+   * returns inside its own `if (__DEV__)` block before it ever looks at `pkg`.
+   * So a debug build CANNOT exercise "CTA opens troubleshooting" — it grants
+   * pro and leaves. Verify this one on a Release build, the way the Meals deep
+   * link had to be.
+   */
+  const canSubscribe = offeringsState !== "loading";
 
   const plans = buildPlanDisplay(
     monthlyPkg,
@@ -961,32 +1006,32 @@ export function PaywallScreen({ navigation }: Props) {
         is_gate: isGate,
         failure: offeringsFailure,
       });
-      // 🔴 "Please try again" was a LIE for both causes we actually measured,
-      // and it was the only thing the member ever saw. Tell them which wall
-      // they hit, and only re-fetch when a re-fetch could plausibly help.
+      // 🔴 The one-line toast that used to live here is GONE, and two of its
+      // three strings were wrong. "Please try again" was a lie for both causes
+      // we had measured, and the `misconfigured` line — *"This one is on us —
+      // nothing to fix on your end"* — was false AND withheld the only step
+      // that fixes it (reinstall from the Play Store). See the copy notes in
+      // `offeringsFailure.ts` for how that was established.
       //
-      // ⚠️ COPY IS BRYAN'S, NOT OURS. These strings are an honest placeholder
-      // for the mechanism; get them signed off before this ships to members.
-      if (offeringsFailure === "blocked") {
-        // Play's own words are "Billing is not available in this device".
-        // Nothing in the app can change that, so do not invite a retry here.
-        toast.show({
-          message:
-            "Purchases aren't available on this device. Check you're signed in to your app store, then reopen Reset.",
-        });
-      } else if (offeringsFailure === "misconfigured") {
-        // Our dashboard, not their device. Saying "try again" would send them
-        // to hammer a button that cannot work.
-        toast.show({
-          message:
-            "Subscriptions are temporarily unavailable. This one is on us — nothing to fix on your end.",
-        });
-      } else {
-        // Genuinely unknown: a retry is still worth offering, because unlike
-        // the two classes above we have no evidence it is a stable state.
-        toast.show({ message: "Couldn't load subscription. Please try again." });
-        void loadOfferings();
-      }
+      // ✅ Copy is now Bryan's, approved 2026-12-03. One sheet, cause-specific
+      // steps, a manual retry.
+      //
+      // 🔑 This is now a COMMON way in, and it reaches here by two different
+      // routes — do not prune it as an edge case:
+      //   1. `offeringsState === "unavailable"` and the member tapped
+      //      "Unlock my Type". Bryan asked for that on 2026-12-04, and this
+      //      branch is what honours it: no package exists, so we land here and
+      //      open the sheet. (Until 2026-12-04 the button was disabled in this
+      //      state and this route was unreachable.)
+      //   2. A `ready` offering missing the SELECTED package — only one plan
+      //      published, say — which the member cannot buy and cannot see a
+      //      reason for either.
+      // 🔑 Route 1 fires `onboarding_paywall_subscribe` above before arriving
+      // here, so that intent event now also counts taps that could never have
+      // bought anything. No new property was added to tell them apart —
+      // `onboarding_paywall_no_offering` below already carries
+      // `offerings_state`, so the split is recoverable from what we log today.
+      setTroubleshooting(true);
       return;
     }
     setPurchasing(true);
@@ -1225,6 +1270,18 @@ export function PaywallScreen({ navigation }: Props) {
             space-between, as the frame does — headline, value lines, purchase.
             Four children would spread the plans away from the button. */}
         <View style={[styles.purchaseGroup, { gap: 24 - purchaseCut }]}>
+        {/* 🔴 The failed state REPLACES the plans; it does not sit beside
+            them. Rendering both would put the $19.99 fallback back on screen
+            next to a notice saying we could not load a price, which is the
+            exact contradiction Bryan asked us to remove. */}
+        {offeringsState === "unavailable" ? (
+          <View style={styles.plansRow}>
+            <BillingUnavailableCard
+              failure={offeringsFailure}
+              onPress={() => setTroubleshooting(true)}
+            />
+          </View>
+        ) : (
         <View style={styles.plansRow}>
           <PlanCard
             label="Monthly"
@@ -1246,24 +1303,39 @@ export function PaywallScreen({ navigation }: Props) {
             saleTag={plans.yearly.saleTag}
           />
         </View>
+        )}
 
         <View style={styles.ctaBlock}>
-          <Text style={styles.cancelHint}>Cancel anytime</Text>
+          {/* 🔑 Hidden when the store failed. "Cancel anytime" is a term of a
+              subscription the member cannot start, and sitting it directly
+              above an explanation that we could not load any plan reads as
+              the screen contradicting itself. */}
+          {offeringsState === "unavailable" ? null : (
+            <Text style={styles.cancelHint}>Cancel anytime</Text>
+          )}
           {/* 🔴 Disabled while offerings are LOADING, not just while purchasing.
               The prices on the cards are hardcoded fallbacks until the store
               answers, so a tap in that window used to find no package at all —
               the race that made the no-offering path routine rather than an
               outage-only edge case.
-              🔑 Still tappable when offerings are UNAVAILABLE: that tap is how
-              a member retries, and handleSubscribe logs and re-fetches. A dead
-              button would leave them with nothing to do. */}
+
+              🔑 Still LIVE when offerings are UNAVAILABLE, per Bryan on
+              2026-12-04. A tap then opens the troubleshooting sheet instead of
+              buying anything — the member has two ways into the same sheet,
+              the card's `View troubleshooting steps` and this button, which is
+              what he asked for. It is deliberately NOT greyed out: it does
+              something, so it should not look like it cannot.
+
+              ⚠️ The label stays "Unlock my Type" on a tap that opens help
+              rather than a purchase. That is his call, made looking at this
+              screen — do not quietly retitle it. */}
           <TouchableOpacity
             onPress={handleSubscribe}
             activeOpacity={0.85}
-            disabled={purchasing || restoring || offeringsState === "loading"}
+            disabled={purchasing || restoring || !canSubscribe}
             style={[
               styles.subscribeBtn,
-              (purchasing || restoring || offeringsState === "loading") &&
+              (purchasing || restoring || !canSubscribe) &&
                 styles.subscribeBtnDisabled,
             ]}
           >
@@ -1327,6 +1399,17 @@ export function PaywallScreen({ navigation }: Props) {
         </View>
         </View>
       </ScrollView>
+
+      {/* 🔑 Outside the ScrollView: it is a Modal, so it is not laid out in the
+          scroll content, and mounting it inside one is how a sheet ends up
+          scrolling away with the page behind it. */}
+      <BillingTroubleshootingSheet
+        visible={troubleshooting}
+        failure={offeringsFailure}
+        isGate={isGate}
+        onDismiss={() => setTroubleshooting(false)}
+        onRetry={loadOfferings}
+      />
     </View>
   );
 }
@@ -1520,6 +1603,39 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 16,
     justifyContent: "space-between",
+  },
+  // The failed state, sized like a plan card so the purchase group keeps its
+  // height and the CTA below it does not jump when the store fails. Borrows
+  // `planUnselected`'s tone rather than inventing an error colour: this is not
+  // the member's mistake, and a red card on a maroon screen reads as a crash.
+  unavailableCard: {
+    borderWidth: 1,
+    borderColor: DIVIDER,
+    paddingVertical: 20,
+    gap: 8,
+    justifyContent: "flex-start",
+  },
+  unavailableTitle: {
+    fontFamily: fonts.catalogue,
+    fontSize: 18,
+    lineHeight: 23,
+    letterSpacing: -0.18,
+    color: WHITE,
+  },
+  unavailableBody: {
+    fontFamily: fonts.catalogue,
+    fontSize: 14,
+    lineHeight: 19,
+    letterSpacing: -0.14,
+    color: TEXT_ALT,
+  },
+  unavailableCta: {
+    fontFamily: fonts.catalogueMedium,
+    fontSize: 15,
+    letterSpacing: -0.15,
+    color: WHITE,
+    textDecorationLine: "underline",
+    paddingTop: 4,
   },
   // Radii are bound to the card itself (Monthly vs Yearly) per Figma —
   // each plan has its own asymmetric shape regardless of which is
