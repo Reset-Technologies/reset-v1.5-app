@@ -318,6 +318,22 @@ export async function stopScan(): Promise<void> {
 }
 
 export async function shutdownShenAI(): Promise<void> {
+  // Shen AI Support, 2026-11-25, on our ticket about 2s+ main-thread hangs in
+  // shen::FinalizeTracing: AVFoundation frame callbacks run on the main thread
+  // *by design* in their iOS SDK, and they attribute the hang to "a
+  // synchronization conflict between frame processing and concurrent SDK
+  // lifecycle operations" -- i.e. deinitialize() landing while sample buffers
+  // are still being delivered. Their recommended teardown is to stop the camera
+  // FIRST, then deinitialize:
+  //     [ShenaiSDK setCameraMode:CameraModeOff];
+  //     [ShenaiSDK deinitialize];
+  // Separate try/catch on purpose: if turning the camera off fails we still
+  // must deinitialize, or the SDK leaks its session into the next scan.
+  try {
+    await setCameraMode(CameraMode.OFF);
+  } catch {
+    // Not initialized, or an older SDK -- fall through to deinitialize.
+  }
   try {
     await deinitialize();
   } catch {
