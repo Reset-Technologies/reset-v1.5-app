@@ -1,0 +1,60 @@
+name: CI
+
+# The app repo had no CI at all until now. These checks are deliberately narrow:
+# every one of them passes on main as of 2026-12-09, so a red run means the PR
+# broke something, not that the pipeline needs tuning. A check that is red by
+# default gets ignored, which is worse than no check.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck and bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Catches most type and import mistakes. Passes clean on main today.
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Catches what tsc cannot: a module that type-checks but is not actually
+      # installed, a bad asset path, a broken native-module import. ~20s each.
+      #
+      # Note on secrets: neither .env nor google-services.json exists on the
+      # runner, and that is fine on purpose. Every process.env read in
+      # app.config.ts has a `?? fallback`, and the JS bundle does not need the
+      # native Firebase config. Verified locally with both files absent.
+      - name: Bundle check (iOS)
+        run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/export-ios"
+
+      - name: Bundle check (Android)
+        run: npx expo export --platform android --output-dir "$RUNNER_TEMP/export-android"
+
+      # Informational only, and it MUST stay that way until the drift is fixed:
+      # 19 packages were behind the Expo SDK on 2026-12-09, so this step fails
+      # today. Clear the drift first, then drop continue-on-error to make it a
+      # real gate.
+      - name: Expo dependency check (informational)
+        run: npx expo-doctor
+        continue-on-error: true
