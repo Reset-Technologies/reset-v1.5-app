@@ -6,7 +6,9 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
+    "bundle:check": "expo export --platform ios --output-dir .expo-bundle-check && expo export --platform android --output-dir .expo-bundle-check"
   },
   "dependencies": {
     "@amplitude/analytics-react-native": "^1.7.0",

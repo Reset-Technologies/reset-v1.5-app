@@ -62,3 +62,6 @@ google-services.json
 # Its SHA-1 is registered with Google's Android OAuth client, so losing it
 # breaks Google sign-in in dev builds until a new fingerprint is registered.
 .keystores/
+
+# local output of `npm run bundle:check`
+.expo-bundle-check/
