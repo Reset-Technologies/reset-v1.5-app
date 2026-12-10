@@ -66,5 +66,12 @@
       "@react-native-async-storage/async-storage": "2.2.0"
     }
   },
+  "expo": {
+    "doctor": {
+      "reactNativeDirectoryCheck": {
+        "exclude": ["build-env", "react-native-shenai-sdk", "reset-live-activity"]
+      }
+    }
+  },
   "private": true
 }
